@@ -102,8 +102,9 @@ def _txt(el) -> str:
 
 
 def _data_it(testo: str) -> date | None:
-    """'Data della recensione: 5 novembre 2026' -> date(2026, 11, 5)"""
-    m = re.search(r"(\d{1,2})\s+([a-zà]+)\s+(\d{4})", testo.lower())
+    """'Data della recensione: 5 novembre 2026' -> date(2026, 11, 5)
+    Il primo del mese Booking scrive '1º dicembre 2026' (anche '1° ...'): il simbolo è facoltativo."""
+    m = re.search(r"(\d{1,2})\s*[º°ª]?\.?\s+([a-zà]+)\s+(\d{4})", testo.lower())
     if not m or m.group(2) not in MESI:
         return None
     return date(int(m.group(3)), MESI[m.group(2)], int(m.group(1)))
@@ -197,10 +198,12 @@ def scrape_struttura(page, nome: str, url: str, data_inizio: date, gia_salvati: 
     _pausa()
 
     # Ordina per più recenti
+    ordinato = True
     try:
         page.select_option('[data-testid="reviews-sorter-component"]', "NEWEST_FIRST")
         _pausa(2, 3.5)
     except Exception as e:
+        ordinato = False
         print("  ! impossibile ordinare per data:", e)
 
     raccolte: dict[str, dict] = {}
@@ -212,12 +215,21 @@ def scrape_struttura(page, nome: str, url: str, data_inizio: date, gia_salvati: 
         mai_viste = [r for r in nel_periodo if r["id"] not in gia_salvati]
         for r in nel_periodo:
             raccolte[r["id"]] = r
-        print(f"  pagina {n_pag}: {len(recensioni)} lette, {len(mai_viste)} nuove")
+        date_pag = [r["data_recensione"] for r in recensioni]
+        if date_pag != sorted(date_pag, reverse=True):
+            ordinato = False                  # l'ordinamento non ha funzionato: non fidarsi dello stop rapido
+        print(f"  pagina {n_pag}: {len(recensioni)} lette, {len(mai_viste)} nuove"
+              + ("" if ordinato else " (ordine per data non garantito: controllo anche le pagine successive)"))
 
-        # Le recensioni sono ordinate dalla più recente: ci fermiamo appena
+        # Con le recensioni ordinate dalla più recente ci fermiamo appena
         # - troviamo recensioni più vecchie della soglia, oppure
-        # - l'intera pagina è già nel nostro file (niente di nuovo più indietro)
-        if not recensioni or len(nel_periodo) < len(recensioni) or not mai_viste:
+        # - l'intera pagina è già nel nostro archivio (niente di nuovo più indietro).
+        # Se l'ordine non è garantito ci fermiamo solo sulla soglia di data (o a fine pagine).
+        if not recensioni:
+            break
+        if ordinato and (len(nel_periodo) < len(recensioni) or not mai_viste):
+            break
+        if not ordinato and not nel_periodo:     # pagina intera più vecchia della soglia
             break
 
         avanti = page.locator('button[aria-label="pagina successiva"]').first

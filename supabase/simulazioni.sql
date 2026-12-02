@@ -3,16 +3,18 @@
 -- Da eseguire UNA VOLTA nel SQL Editor di Supabase. Si può rieseguire senza problemi.
 -- user_id      = chi ha inserito i voti (l'utente collegato)
 -- operatore_id = di quale dashboard sono (per l'admin, che può aprire quella di ogni operatore)
+-- mese         = mese a cui si riferiscono i voti simulati (primo giorno del mese)
 -- Ognuno vede e modifica solo le proprie simulazioni.
 -- =====================================================================
 create table if not exists public.simulazioni (
     user_id       uuid not null default auth.uid() references auth.users(id) on delete cascade,
     operatore_id  uuid not null references auth.users(id) on delete cascade,
+    mese          date not null check (extract(day from mese) = 1),
     ordine        integer not null check (ordine between 0 and 9),
     struttura     text not null,
     voto          numeric(3,1) not null check (voto between 1 and 10),
     creata_il     timestamptz not null default now(),
-    primary key (user_id, operatore_id, ordine)
+    primary key (user_id, operatore_id, mese, ordine)
 );
 
 alter table public.simulazioni enable row level security;

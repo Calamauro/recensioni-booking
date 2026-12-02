@@ -1,11 +1,11 @@
 -- =====================================================================
--- Preferenze dell'utente (per ora: lingua dell'app it / en / ru)
+-- Preferenze dell'utente (per ora: lingua dell'app it / en / ru / tr)
 -- Da eseguire UNA VOLTA nel SQL Editor di Supabase. Si può rieseguire senza problemi.
 -- Ognuno legge e modifica solo le proprie preferenze.
 -- =====================================================================
 create table if not exists public.preferenze (
     user_id        uuid primary key default auth.uid() references auth.users(id) on delete cascade,
-    lingua         text not null default 'it' check (lingua in ('it', 'en', 'ru')),
+    lingua         text not null default 'it' check (lingua in ('it', 'en', 'ru', 'tr')),
     aggiornato_il  timestamptz not null default now()
 );
 

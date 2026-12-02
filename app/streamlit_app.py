@@ -33,9 +33,18 @@ except Exception:
 TITOLO = "Recensioni & Bonus Monitor" if DEMO else "Recensioni Booking"
 
 
+NOMI_BREVI: dict[str, str] = {}      # nome Booking -> nome breve (colonna strutture.nome_breve)
+
+
 def corto(nome: str) -> str:
-    """Nome breve della struttura per titoli, grafici e tabelle (toglie il prefisso del marchio)."""
-    return nome.replace("Magenta ", "")
+    """Nome breve della struttura per titoli, grafici e tabelle: quello scelto nel database,
+    altrimenti il nome Booking senza il prefisso del marchio."""
+    return NOMI_BREVI.get(nome) or nome.replace("Magenta ", "")
+
+
+def cortissimo(nome: str) -> str:
+    """Per le righe dei mesi, dove lo spazio è poco: nome breve se c'è, altrimenti l'ultima parola."""
+    return NOMI_BREVI.get(nome) or nome.split()[-1]
 
 try:
     from pathlib import Path
@@ -108,6 +117,12 @@ def num(x, dec: int = 2) -> str:
     return s_.replace(",", ".") if LANG == "en" else s_
 
 
+def perc(x) -> str:
+    """40% (it/en/ru) · %40 (tr: in turco il simbolo va prima del numero)"""
+    s_ = L.perc(x)
+    return "%" + s_[:-1] if LANG == "tr" and s_.endswith("%") else s_
+
+
 def euro(x: float) -> str:
     """1.234,56 € (it) · €1,234.56 (en) · 1 234,56 € (ru)"""
     base = f"{x:,.2f}"
@@ -160,7 +175,8 @@ def stag_txt(stag: str) -> str:
 def titolo_app() -> str:
     if DEMO:
         return TITOLO
-    return {"it": "Recensioni Booking", "en": "Booking Reviews", "ru": "Отзывы Booking"}[LANG]
+    return {"it": "Recensioni Booking", "en": "Booking Reviews", "ru": "Отзывы Booking",
+            "tr": "Booking Yorumları"}.get(LANG, "Recensioni Booking")
 
 
 def intestazione(sottotitolo: str = "", badge: str = "") -> None:
@@ -284,6 +300,13 @@ try:
         for a in assegn_raw if a.get("strutture")
     }
     strutture = list(assegnazioni)
+    try:                                   # nomi brevi (colonna facoltativa: se manca, si usano i nomi Booking)
+        NOMI_BREVI.update({x["nome"]: x["nome_breve"] for x in q("strutture", select="nome,nome_breve")
+                           if x.get("nome_breve")})
+    except SessioneScaduta:
+        raise
+    except Exception:
+        pass
     df = L.prepara(q("recensioni", select="*", struttura=filtro_in(strutture), order="data_recensione.desc")
                    if strutture else [])
     esclusi = {e["recensione_id"] for e in q("esclusioni", select="recensione_id", user_id=f"eq.{utente}")}
@@ -376,11 +399,11 @@ def card_numeri(media_, bonus_, prossimo_, stag_, titolo_media=None, titolo_bonu
     titolo_media = titolo_media or tr("media_bonus_label")
     if prossimo_ and media_ is not None:
         pross = (f'<div><div class="bm-lab">{tr("prossimo")}</div><div class="bm-val" style="font-size:1.35rem">'
-                 f'{num(prossimo_[0], 1)} → {L.perc(prossimo_[1])}</div></div>'
+                 f'{num(prossimo_[0], 1)} → {perc(prossimo_[1])}</div></div>'
                  f'<span class="bm-pill">{tr("mancano", x=num(prossimo_[0] - media_))}</span>')
     elif prossimo_:
         pross = (f'<div><div class="bm-lab">{tr("prossimo")}</div><div class="bm-val" style="font-size:1.35rem">'
-                 f'{num(prossimo_[0], 1)} → {L.perc(prossimo_[1])}</div></div>')
+                 f'{num(prossimo_[0], 1)} → {perc(prossimo_[1])}</div></div>')
     else:
         pross = (f'<div><div class="bm-lab">{tr("prossimo")}</div><div class="bm-val" style="font-size:1.35rem">'
                  f'{tr("massimo")}</div></div>')
@@ -390,7 +413,7 @@ def card_numeri(media_, bonus_, prossimo_, stag_, titolo_media=None, titolo_bonu
         f'<div class="bm-kpi">'
         f'<div class="bm-card"><div class="bm-lab">{titolo_media}</div><div class="bm-val">{num(media_)}</div>{nm}</div>'
         f'<div class="bm-card bm-bonus"><div class="bm-lab">{titolo_bonus or tr("bonus_stag", stag=stag_txt(stag_).lower())}</div>'
-        f'<div class="bm-val">{L.perc(bonus_)}</div>{nb}</div>'
+        f'<div class="bm-val">{perc(bonus_)}</div>{nb}</div>'
         f'<div class="bm-card bm-full">{pross}</div></div>', unsafe_allow_html=True)
 
 
@@ -500,7 +523,7 @@ gauge.update_layout(height=240, margin=dict(l=28, r=28, t=24, b=0), separators=S
 
 if sezione == SEZIONI[0]:
     if n_sim:
-        st.markdown(f'<div class="bm-avviso">{tr("sim_avviso", n=n_sim, m=num(media), b=L.perc(bonus))}</div>',
+        st.markdown(f'<div class="bm-avviso">{tr("sim_avviso", n=n_sim, m=num(media), b=perc(bonus))}</div>',
                     unsafe_allow_html=True)
         card_numeri(media_vis, bonus_vis, prossimo_vis, stag, titolo_media=tr("media_con_sim"),
                     titolo_bonus=tr("bonus_con_sim", stag=stag_txt(stag).lower()))
@@ -571,7 +594,7 @@ if sezione == SEZIONI[2]:
 if sezione == SEZIONI[0]:
     with st.expander(tr("tab_scaglioni", stag=stag_txt(stag).lower())):
         col_b = 1 if stag == "Inverno" else 2
-        tab_s = pd.DataFrame([{tr("media_da"): num(x[0], 1), tr("bonus"): L.perc(x[col_b]),
+        tab_s = pd.DataFrame([{tr("media_da"): num(x[0], 1), tr("bonus"): perc(x[col_b]),
                                "": tr("attuale_freccia") if media is not None and L.bonus_per(media, scaglioni, stag) == x[col_b]
                                and media >= x[0] and (prossimo is None or x[0] < prossimo[0]) else ""}
                               for x in sorted(scaglioni)])
@@ -581,7 +604,7 @@ if sezione == SEZIONI[0]:
     st.subheader(tr("per_struttura"))
     riep = L.riepilogo(dff, strutture)
     riep["Struttura"] = riep["Struttura"].map(corto)
-    riep["Bonus"] = riep["Media"].apply(lambda m: L.perc(L.bonus_per(m, scaglioni, stag)) if pd.notna(m) else "-")
+    riep["Bonus"] = riep["Media"].apply(lambda m: perc(L.bonus_per(m, scaglioni, stag)) if pd.notna(m) else "-")
     riep["% voti ≥ 9"] = riep["% voti ≥ 9"] * 100
     st.dataframe(
         riep, hide_index=True, use_container_width=True,
@@ -621,7 +644,7 @@ if sezione == SEZIONI[1]:
         "Mese": [nome_mese(m) for m in mens["Mese"]],
         "Recensioni": n_mese.astype(int),
         "Media": mens["Media per bonus"],
-        "Bonus": [L.perc(b) if b is not None and pd.notna(b) else "-" for b in mens["Bonus del mese"]],
+        "Bonus": [perc(b) if b is not None and pd.notna(b) else "-" for b in mens["Bonus del mese"]],
         "Stagione": [stag_txt(x) for x in mens["Stagione"]],
     })[n_mese > 0]
     if tab_m.empty:
@@ -674,7 +697,7 @@ if sezione == SEZIONI[3]:
         parti = []
         for s_ in strutture:
             if r[f"N° {s_}"]:
-                parti.append(f"{s_.split()[-1]} {num(r[f'Media {s_}'])} ({r[f'N° {s_}']})")
+                parti.append(f"{cortissimo(s_)} {num(r[f'Media {s_}'])} ({r[f'N° {s_}']})")
         if df12_tutte.empty:
             dm = df12_tutte
         else:
@@ -685,7 +708,7 @@ if sezione == SEZIONI[3]:
         stag_m = stag_txt(r["Stagione"]).lower()
         if parti:
             etichetta = tr("mese_riga", mese=nome_mese(m), parti=" · ".join(parti), m=num(r["Media per bonus"]),
-                           b=L.perc(r["Bonus del mese"]), stag=stag_m, escl=escl_txt)
+                           b=perc(r["Bonus del mese"]), stag=stag_m, escl=escl_txt)
         elif not dm.empty:
             etichetta = tr("tutte_escluse", mese=nome_mese(m), stag=stag_m)
         else:
@@ -831,9 +854,9 @@ if sezione == STIPENDIO:
         bonus_pct = st.number_input(
             tr("bonus_campo"), min_value=0.0, max_value=200.0, step=5.0,
             value=float(stp["bonus"] if manuale else bonus_app_pct),
-            help=tr("bonus_campo_help", b=L.perc(bonus_app),
+            help=tr("bonus_campo_help", b=perc(bonus_app),
                     sim=tr("con_simulazione") if n_sim else ""))
-        ripristina = manuale and st.checkbox(tr("torna_bonus_app", b=L.perc(bonus_app)), value=False)
+        ripristina = manuale and st.checkbox(tr("torna_bonus_app", b=perc(bonus_app)), value=False)
         with st.expander(tr("param_fiscali")):
             f1, f2, f3 = st.columns(3)
             coeff = f1.number_input(tr("coeff"), 0.0, 100.0, float(stp["coeff"]), 1.0, help=tr("coeff_help"))

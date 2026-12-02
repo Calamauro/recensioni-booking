@@ -85,10 +85,11 @@ T: dict[str, dict[str, str]] = {
     "periodo": {"it": "Periodo", "en": "Period", "ru": "Период"},
     "p_Dall'inizio": {"it": "Dall'inizio", "en": "Since start", "ru": "С начала"},
     "p_Mese corrente": {"it": "Mese corrente", "en": "Current month", "ru": "Текущий месяц"},
-    "p_Mese a scelta": {"it": "Mese a scelta", "en": "Select month", "ru": "Выбрать месяц"},
+    "p_Mese a scelta": {"it": "Un mese", "en": "Single month", "ru": "Один месяц"},
     "p_Intervallo personalizzato": {"it": "Intervallo personalizzato", "en": "Custom range",
                                     "ru": "Произвольный период"},
     "mese": {"it": "Mese", "en": "Month", "ru": "Месяц"},
+    "mese_calcolo": {"it": "📅 Mese del calcolo", "en": "📅 Calculation month", "ru": "📅 Месяц расчёта"},
     "dal": {"it": "Dal", "en": "From", "ru": "С"},
     "al": {"it": "Al", "en": "To", "ru": "По"},
     "calcolato_su": {"it": "Periodo calcolato su", "en": "Period based on", "ru": "Период по"},
@@ -186,6 +187,16 @@ T: dict[str, dict[str, str]] = {
     "rispetto_oggi": {"it": "{d} rispetto a oggi · {n} recensioni (+{k})",
                       "en": "{d} vs today · {n} reviews (+{k})",
                       "ru": "{d} к текущей · отзывов: {n} (+{k})"},
+    "sim_del_mese": {"it": "Voti simulati di **{mese}**: valgono solo per questo mese e restano salvati.",
+                     "en": "Simulated scores for **{mese}**: they apply to this month only and are kept.",
+                     "ru": "Смоделированные оценки за **{mese}**: действуют только для этого месяца и сохраняются."},
+    "sim_scegli_mese": {
+        "it": "Il periodo scelto comprende più mesi: qui vedi i voti simulati di quei mesi. Per aggiungerli o "
+              "modificarli scegli **Un mese** nei ⚙️ Filtri.",
+        "en": "The selected period spans several months: the simulated scores of those months are shown here. "
+              "To add or edit them, choose **Single month** in ⚙️ Filters.",
+        "ru": "Выбранный период охватывает несколько месяцев: здесь показаны их смоделированные оценки. Чтобы "
+              "добавить или изменить их, выберите **Один месяц** в ⚙️ Фильтрах."},
     "max_sim": {"it": "Massimo 10 voti simulati.", "en": "Maximum 10 simulated scores.",
                 "ru": "Не более 10 смоделированных оценок."},
     "media_attuale": {"it": "Media attuale", "en": "Current average", "ru": "Текущая средняя"},
@@ -308,6 +319,21 @@ T: dict[str, dict[str, str]] = {
     "bonus_mano": {"it": "Bonus a mano (%) · usato solo senza la spunta qui sopra",
                    "en": "Manual bonus (%) · used only when the box above is unticked",
                    "ru": "Бонус вручную (%) · применяется, только если отметка выше снята"},
+    "bonus_campo": {"it": "Bonus recensioni (%)", "en": "Review bonus (%)", "ru": "Бонус за отзывы (%)"},
+    "bonus_campo_help": {
+        "it": "Di partenza è il bonus calcolato dall'app ({b}{sim}) per il periodo dei filtri. Se scrivi un altro "
+              "valore, il calcolo usa quello.",
+        "en": "Pre-filled with the bonus calculated by the app ({b}{sim}) for the period in the filters. If you "
+              "enter a different value, the calculation uses yours.",
+        "ru": "По умолчанию — бонус, рассчитанный приложением ({b}{sim}) за период из фильтров. Если ввести другое "
+              "значение, расчёт будет использовать его."},
+    "torna_bonus_app": {"it": "Torna al bonus calcolato dall'app ({b})",
+                        "en": "Go back to the bonus calculated by the app ({b})",
+                        "ru": "Вернуться к бонусу, рассчитанному приложением ({b})"},
+    "bonus_usato": {"it": "**Bonus usato: {p}%** ({da}).", "en": "**Bonus applied: {p}%** ({da}).",
+                    "ru": "**Применённый бонус: {p}%** ({da})."},
+    "da_app": {"it": "calcolato dall'app", "en": "calculated by the app", "ru": "рассчитан приложением"},
+    "a_mano": {"it": "inserito a mano", "en": "entered manually", "ru": "введён вручную"},
     "param_fiscali": {"it": "⚙️ Parametri fiscali (regime forfettario)",
                       "en": "⚙️ Tax parameters (flat-rate scheme)",
                       "ru": "⚙️ Налоговые параметры (упрощённый режим)"},

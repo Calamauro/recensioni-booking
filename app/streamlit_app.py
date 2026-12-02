@@ -313,14 +313,20 @@ if not scaglioni:
 # =================================================================== filtri
 oggi = datetime.now(ZoneInfo("Europe/Rome")).date()   # il server è in UTC
 inizio = min(a["conta_dal"] for a in assegnazioni.values())
+MODI = ["Mese a scelta", "Dall'inizio", "Intervallo personalizzato"]
+if st.session_state.get("modo_periodo") not in MODI:
+    st.session_state["modo_periodo"] = "Mese a scelta"
+mese = dal_s = al_s = None
+if st.session_state["modo_periodo"] == "Mese a scelta":
+    # mese ben visibile in alto: di partenza il mese corrente, si può tornare ai mesi precedenti
+    mesi_sel = [m.date() for m in pd.date_range(min(inizio, oggi).replace(day=1), oggi, freq="MS")[::-1]]
+    if st.session_state.get("mese_sel") not in mesi_sel:
+        st.session_state["mese_sel"] = mesi_sel[0]
+    mese = st.selectbox(tr("mese_calcolo"), mesi_sel, format_func=nome_mese, key="mese_sel")
 with st.expander(tr("filtri"), expanded=False):
-    scelta = st.radio(tr("periodo"), ["Dall'inizio", "Mese corrente", "Mese a scelta", "Intervallo personalizzato"],
-                      horizontal=True, format_func=lambda x: tr(f"p_{x}"))
-    mese = dal_s = al_s = None
-    if scelta == "Mese a scelta":
-        mesi = pd.date_range(inizio.replace(day=1), oggi, freq="MS")[::-1]
-        mese = st.selectbox(tr("mese"), [m.date() for m in mesi], format_func=nome_mese)
-    elif scelta == "Intervallo personalizzato":
+    scelta = st.radio(tr("periodo"), MODI, horizontal=True, key="modo_periodo",
+                      format_func=lambda x: tr(f"p_{x}"))
+    if scelta == "Intervallo personalizzato":
         cc1, cc2 = st.columns(2)
         dal_s = cc1.date_input(tr("dal"), inizio, format="DD/MM/YYYY")
         al_s = cc2.date_input(tr("al"), oggi, format="DD/MM/YYYY")
@@ -413,8 +419,8 @@ def _sim_firma(d: pd.DataFrame) -> list:
 def carica_sim() -> pd.DataFrame:
     try:
         righe = db.leggi(token(), "simulazioni",
-                         {"select": "struttura,voto,ordine", "user_id": f"eq.{io}",
-                          "operatore_id": f"eq.{utente}", "order": "ordine"})
+                         {"select": "mese,struttura,voto,ordine", "user_id": f"eq.{io}",
+                          "operatore_id": f"eq.{utente}", "order": "mese,ordine"})
     except SessioneScaduta:
         raise
     except Exception:
@@ -422,17 +428,20 @@ def carica_sim() -> pd.DataFrame:
         st.session_state["sim_no_db"] = True
     validi = set(strutture + [ALTRA])
     righe = [r for r in righe if r["struttura"] in validi]
-    return pd.DataFrame({"Struttura": pd.Series([r["struttura"] for r in righe], dtype="object"),
+    return pd.DataFrame({"Mese": pd.Series([date.fromisoformat(str(r["mese"])[:10]) for r in righe], dtype="object"),
+                         "Struttura": pd.Series([r["struttura"] for r in righe], dtype="object"),
                          "Voto": pd.Series([float(r["voto"]) for r in righe], dtype="float")})
 
 
-def salva_sim(d: pd.DataFrame) -> bool:
+def salva_sim(d: pd.DataFrame, mese_sim: date) -> bool:
+    """Sostituisce i voti simulati di UN mese (gli altri mesi restano com'erano)."""
     try:
-        db.elimina(token(), "simulazioni", {"user_id": f"eq.{io}", "operatore_id": f"eq.{utente}"})
+        db.elimina(token(), "simulazioni", {"user_id": f"eq.{io}", "operatore_id": f"eq.{utente}",
+                                            "mese": f"eq.{mese_sim.isoformat()}"})
         if len(d):
             db.inserisci(token(), "simulazioni",
-                         [{"user_id": io, "operatore_id": utente, "ordine": i, "struttura": r.Struttura,
-                           "voto": float(r.Voto)} for i, r in enumerate(d.itertuples())])
+                         [{"user_id": io, "operatore_id": utente, "mese": mese_sim.isoformat(), "ordine": i,
+                           "struttura": r.Struttura, "voto": float(r.Voto)} for i, r in enumerate(d.itertuples())])
         return True
     except SessioneScaduta:
         esci()
@@ -447,7 +456,16 @@ chiave_sim = f"sim_base_{utente}"
 if chiave_sim not in st.session_state:           # primo accesso della sessione: riprende i voti salvati
     st.session_state[chiave_sim] = carica_sim()
     st.session_state[f"sim_ver_{utente}"] = 0
-sim = st.session_state[chiave_sim]
+sim_tutti = st.session_state[chiave_sim]                # voti simulati di tutti i mesi
+mese_sim = mese.replace(day=1) if scelta == "Mese a scelta" and mese else None   # mese modificabile
+if len(sim_tutti):
+    if mese_sim:
+        sim_mask = sim_tutti["Mese"] == mese_sim
+    else:                                                 # periodo lungo: contano i mesi che contiene
+        sim_mask = (sim_tutti["Mese"] >= dal.replace(day=1)) & (sim_tutti["Mese"] <= al)
+    sim = sim_tutti[sim_mask][["Struttura", "Voto"]].reset_index(drop=True)
+else:
+    sim = pd.DataFrame({"Struttura": pd.Series(dtype="object"), "Voto": pd.Series(dtype="float")})
 n_sim = len(sim)
 if n_sim:
     finti = pd.DataFrame({"struttura": sim["Struttura"].values, "punteggio": sim["Voto"].astype(float).values,
@@ -497,11 +515,21 @@ if sezione == SEZIONI[2]:
     st.subheader(tr("sim_titolo"))
     salva_txt = tr("sim_salvati") if not st.session_state.get("sim_no_db") else tr("sim_non_salvati")
     st.caption(tr("sim_testo", altra=ALTRA_TXT, salva=salva_txt))
+    if mese_sim:
+        st.markdown(tr("sim_del_mese", mese=nome_mese(mese_sim)))
+    else:
+        st.info(tr("sim_scegli_mese"))
     sim_vista = sim.assign(Struttura=sim["Struttura"].map(_a_schermo))
-    with st.form(f"form_sim_{utente}", border=False):
+    def _con_mese(d: pd.DataFrame) -> pd.DataFrame:
+        """Rimette i voti del mese scelto dentro l'elenco di tutti i mesi."""
+        altri = sim_tutti[sim_tutti["Mese"] != mese_sim] if len(sim_tutti) else sim_tutti
+        return pd.concat([altri, d.assign(Mese=mese_sim)[["Mese", "Struttura", "Voto"]]], ignore_index=True)
+
+if sezione == SEZIONI[2] and mese_sim:
+    with st.form(f"form_sim_{utente}_{mese_sim}", border=False):
         modificata = st.data_editor(
             sim_vista, num_rows="dynamic", hide_index=True, use_container_width=True,
-            key=f"simulazione_{utente}_{st.session_state[f'sim_ver_{utente}']}",
+            key=f"simulazione_{utente}_{mese_sim}_{st.session_state[f'sim_ver_{utente}']}",
             column_config={
                 "Struttura": st.column_config.SelectboxColumn(tr("struttura"), options=strutture + [ALTRA_TXT],
                                                               required=True,
@@ -515,15 +543,17 @@ if sezione == SEZIONI[2]:
         nuova["Struttura"] = nuova["Struttura"].map(_da_schermo)
         if _sim_firma(nuova) == _sim_firma(sim):
             st.toast(tr("nessuna_modifica"))
-        elif st.session_state.get("sim_no_db") or salva_sim(nuova):
-            st.session_state[chiave_sim] = nuova
+        elif st.session_state.get("sim_no_db") or salva_sim(nuova, mese_sim):
+            st.session_state[chiave_sim] = _con_mese(nuova)
             st.session_state[f"sim_ver_{utente}"] += 1      # l'editor riparte dai voti appena salvati
             st.rerun()
     if n_sim and st.button(tr("azzera_sim"), use_container_width=True):
-        if st.session_state.get("sim_no_db") or salva_sim(sim.iloc[0:0]):
-            st.session_state[chiave_sim] = sim.iloc[0:0]
+        if st.session_state.get("sim_no_db") or salva_sim(sim.iloc[0:0], mese_sim):
+            st.session_state[chiave_sim] = _con_mese(sim.iloc[0:0])
             st.session_state[f"sim_ver_{utente}"] += 1
             st.rerun()
+
+if sezione == SEZIONI[2]:
     if n_sim:
         d_media = "" if media is None else f"{media_vis - media:+.2f}"
         d_media = d_media if LANG == "en" else d_media.replace(".", ",")
@@ -796,12 +826,14 @@ if sezione == STIPENDIO:
         n_checkin = c1.number_input(tr("checkin_mese"), min_value=0, step=1, value=int(stp["checkin"]))
         tariffa = c2.number_input(tr("euro_checkin"), min_value=0.0, step=0.5, value=float(stp["tariffa"]),
                                   format="%.2f")
-        auto = st.checkbox(
-            tr("usa_bonus_app", b=L.perc(bonus_app), sim=tr("con_simulazione") if n_sim else ""),
-            value=bool(stp.get("bonus_auto", True)), help=tr("usa_bonus_help"))
+        bonus_app_pct = round(bonus_app * 100)
+        manuale = not stp.get("bonus_auto", True) and stp["bonus"] is not None
         bonus_pct = st.number_input(
-            tr("bonus_mano"), min_value=0.0, max_value=200.0, step=5.0,
-            value=float(stp["bonus"] if stp["bonus"] is not None else round(bonus_app * 100)))
+            tr("bonus_campo"), min_value=0.0, max_value=200.0, step=5.0,
+            value=float(stp["bonus"] if manuale else bonus_app_pct),
+            help=tr("bonus_campo_help", b=L.perc(bonus_app),
+                    sim=tr("con_simulazione") if n_sim else ""))
+        ripristina = manuale and st.checkbox(tr("torna_bonus_app", b=L.perc(bonus_app)), value=False)
         with st.expander(tr("param_fiscali")):
             f1, f2, f3 = st.columns(3)
             coeff = f1.number_input(tr("coeff"), 0.0, 100.0, float(stp["coeff"]), 1.0, help=tr("coeff_help"))
@@ -812,6 +844,14 @@ if sezione == STIPENDIO:
         f = fissi.dropna(subset=["Importo €"]).reset_index(drop=True)
         f["Voce"] = f["Voce"].fillna(tr("fisso"))
         f["Con bonus"] = f["Con bonus"].fillna(False).astype(bool)
+        # bonus automatico (segue l'app) se si chiede di tornarci o se il valore è quello dell'app;
+        # a mano se si scrive un valore diverso, o se si lascia invariato un valore già messo a mano
+        if ripristina:
+            auto = True
+        elif manuale and bonus_pct == float(stp["bonus"]):
+            auto = False
+        else:
+            auto = round(bonus_pct) == bonus_app_pct
         st.session_state["stip"] = {"fissi": f, "checkin": n_checkin, "tariffa": tariffa, "bonus": bonus_pct,
                                     "bonus_auto": auto,
                                     "coeff": coeff, "imposta": aliq, "inps": inps}
@@ -822,6 +862,7 @@ if sezione == STIPENDIO:
     # ---- risultati (con i valori salvati)
     stp = st.session_state["stip"]
     b = (bonus_app if stp.get("bonus_auto", True) or stp["bonus"] is None else stp["bonus"] / 100)
+    bonus_da_app = stp.get("bonus_auto", True) or stp["bonus"] is None
     tot_fissi = float(stp["fissi"]["Importo €"].sum()) if len(stp["fissi"]) else 0.0
     fissi_bonus = (float(stp["fissi"].loc[stp["fissi"]["Con bonus"].astype(bool), "Importo €"].sum())
                    if len(stp["fissi"]) else 0.0)
@@ -840,7 +881,8 @@ if sezione == STIPENDIO:
     calc = {k: netto(v) for k, v in scen.items()}
 
     st.markdown(f"#### {tr('lordo_mese')}")
-    st.caption(tr("lordo_nota", f=euro(fissi_bonus), c=euro(tot_ci)))
+    st.caption(tr("bonus_usato", p=f"{b * 100:.0f}", da=tr("da_app") if bonus_da_app else tr("a_mano")) + " "
+               + tr("lordo_nota", f=euro(fissi_bonus), c=euro(tot_ci)))
     righe = [(tr("compensi_fissi"), tot_fissi, tot_fissi),
              (tr("checkin_riga", n=stp["checkin"], t=euro(stp["tariffa"])), tot_ci, tot_ci),
              (tr("prima_bonus"), base, base),
